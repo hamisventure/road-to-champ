@@ -162,6 +162,26 @@ input::placeholder{color:var(--mut-dark)}
 .workout-col{padding:14px;display:flex;flex-direction:column;gap:12px}
 .prot-col{padding:12px 14px;display:flex;flex-direction:column;gap:10px;border-left:3px solid var(--border)}
 .prot-col.hit{border-left-color:var(--red)}
+
+/* calendar */
+.cal-btn{background:none;border:1px solid var(--border);border-radius:4px;padding:7px 9px;color:var(--mut);line-height:0}
+.cal-btn.open{color:var(--red-hi);border-color:var(--red-deep);background:var(--red-soft)}
+.cal-card{padding:14px;display:flex;flex-direction:column;gap:10px}
+.cal-head{display:flex;justify-content:space-between;align-items:center}
+.cal-title{font-size:15px;letter-spacing:2px;color:var(--white)}
+.cal-nav{display:flex;gap:6px}
+.cal-nav button{background:transparent;border:1px solid var(--border);border-radius:4px;color:var(--mut);
+  width:30px;height:26px;font-size:14px;font-weight:700;line-height:1;padding:0}
+.cal-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.cal-dow{font-size:10px;color:var(--mut-dark);text-align:center;letter-spacing:1px;text-transform:uppercase;padding-bottom:2px}
+.cal-day{aspect-ratio:1;border-radius:3px;background:var(--card2);display:flex;align-items:center;
+  justify-content:center;font-size:11px;font-weight:600;color:var(--mut-dark);border:1px solid transparent}
+.cal-day.active{background:var(--red);color:#fff;font-weight:700}
+.cal-day.today{border-color:var(--red-hi)}
+.cal-day.future{background:transparent;border:1px solid var(--border-soft)}
+.cal-day.blank{background:transparent;border:none}
+.cal-legend{display:flex;gap:14px;font-size:10.5px;color:var(--mut-dark);letter-spacing:.3px}
+.cal-legend i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;vertical-align:-1px}
 </style>
 </head>
 <body>
@@ -171,8 +191,18 @@ input::placeholder{color:var(--mut-dark)}
       <h1 class="cond">Road to <span>Champion</span></h1>
       <div class="hdr-sub">Train · Eat · Repeat</div>
     </div>
-    <div class="hdr-date"><b id="hdrDay"></b><small id="hdrDate"></small></div>
+    <div style="display:flex;align-items:center;gap:10px">
+      <button class="cal-btn" id="calBtn" onclick="toggleCal()" title="Activity calendar">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+          <rect x="3" y="5" width="18" height="16" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/>
+          <line x1="8" y1="3" x2="8" y2="7"/><line x1="16" y1="3" x2="16" y2="7"/>
+        </svg>
+      </button>
+      <div class="hdr-date"><b id="hdrDay"></b><small id="hdrDate"></small></div>
+    </div>
   </div>
+
+  <div class="card cal-card" id="calCard" style="display:none"></div>
 
   <div class="card workout-col">
     <div class="prot-head">
@@ -256,12 +286,18 @@ let S = {
   workouts: {},   // { dayIdx: [ {id,name,weight,sets,reps,done} ] }
   memory: {},     // { normName: {name,weight,sets,reps} }
   history: {},    // { normName: [ {d,w} ] }
+  activity: {},   // { 'YYYY-MM-DD': 1 } — days with any logged action
   daily: { date: todayStr(), grams: 0, goal: 200, vitamin: false, water: 0 },
   weekStart: mondayStr(),
 };
 let day = todayIdx();
 let expanded = null;
 let showForm = false;
+let showCal = false;
+let calY = new Date().getFullYear();
+let calM = new Date().getMonth(); // 0-based
+
+function markActive(){ S.activity[todayStr()] = 1; }
 
 function load(){
   try{
@@ -274,6 +310,10 @@ function load(){
       const p = d.daily || { date: todayStr(), grams:0, goal:200, vitamin:false, water:0 };
       S.daily = { date:p.date, grams:p.grams||0, goal:p.goal||200, vitamin:p.vitamin??false, water:p.water??0 };
       S.weekStart = d.weekStart || mondayStr();
+      S.activity = d.activity || {};
+      // backfill: any date with a logged weight counts as an active day
+      for(const k of Object.keys(S.history))
+        for(const e of S.history[k]) S.activity[e.d] = 1;
     }
   }catch(e){ console.error("load failed", e); }
   applyResets();
@@ -319,7 +359,9 @@ function setDay(i){ day=i; expanded=null; showForm=false; renderWorkouts(); }
 
 function toggleDone(id){
   const ex = (S.workouts[day]||[]).find(e=>e.id===id); if(!ex) return;
-  ex.done = !ex.done; save(); renderWorkouts();
+  ex.done = !ex.done;
+  if(ex.done) markActive(); // only completed workouts stamp the calendar
+  save(); renderWorkouts(); renderCal();
 }
 function updEx(id, field, value){
   const ex = (S.workouts[day]||[]).find(e=>e.id===id); if(!ex) return;
@@ -551,7 +593,60 @@ function renderDailies(){
   document.getElementById("waterNum").textContent = d.water;
   document.getElementById("waterBox").className = "water"+(d.water>0?" has":"");
 }
-function renderAll(){ renderHeader(); renderWorkouts(); renderProtein(); renderDailies(); }
+function renderAll(){ renderHeader(); renderWorkouts(); renderProtein(); renderDailies(); renderCal(); }
+
+// ================= calendar =================
+function toggleCal(){
+  showCal = !showCal;
+  if(showCal){ calY = new Date().getFullYear(); calM = new Date().getMonth(); }
+  renderCal();
+}
+function calShift(n){
+  calM += n;
+  if(calM < 0){ calM = 11; calY--; }
+  if(calM > 11){ calM = 0; calY++; }
+  renderCal();
+}
+function renderCal(){
+  const card = document.getElementById("calCard");
+  const btn = document.getElementById("calBtn");
+  btn.className = "cal-btn" + (showCal ? " open" : "");
+  card.style.display = showCal ? "" : "none";
+  if(!showCal) return;
+
+  const monthName = new Date(calY, calM, 1).toLocaleDateString("en-GB", { month: "long", year: "numeric" });
+  const firstDow = (new Date(calY, calM, 1).getDay() + 6) % 7; // Mon = 0
+  const daysInMonth = new Date(calY, calM + 1, 0).getDate();
+  const tStr = todayStr();
+
+  let cells = `<div class="cal-grid">` +
+    DAY_NAMES.map(d => `<div class="cal-dow">${d[0]}${d[1]}</div>`).join("");
+  for(let i = 0; i < firstDow; i++) cells += `<div class="cal-day blank"></div>`;
+  for(let d = 1; d <= daysInMonth; d++){
+    const ds = calY + "-" + pad(calM + 1) + "-" + pad(d);
+    const cls = ["cal-day"];
+    if(S.activity[ds]) cls.push("active");
+    if(ds === tStr) cls.push("today");
+    if(ds > tStr) cls.push("future");
+    cells += `<div class="${cls.join(" ")}">${d}</div>`;
+  }
+  cells += `</div>`;
+
+  card.innerHTML = `
+    <div class="cal-head">
+      <div class="cond cal-title">${monthName}</div>
+      <div class="cal-nav">
+        <button onclick="calShift(-1)">‹</button>
+        <button onclick="calShift(1)">›</button>
+      </div>
+    </div>
+    ${cells}
+    <div class="cal-legend">
+      <span><i style="background:var(--red)"></i>Workout done</span>
+      <span><i style="background:var(--card2)"></i>Nothing logged</span>
+      <span><i style="background:transparent;border:1px solid var(--red-hi)"></i>Today</span>
+    </div>`;
+}
 
 // ================= boot =================
 load();
