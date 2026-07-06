@@ -311,9 +311,14 @@ function load(){
       S.daily = { date:p.date, grams:p.grams||0, goal:p.goal||200, vitamin:p.vitamin??false, water:p.water??0 };
       S.weekStart = d.weekStart || mondayStr();
       S.activity = d.activity || {};
-      // backfill: any date with a logged weight counts as an active day
-      for(const k of Object.keys(S.history))
-        for(const e of S.history[k]) S.activity[e.d] = 1;
+      S.backfilled = d.backfilled || false;
+      // one-time backfill: dates with logged weights count as active days
+      if(!S.backfilled){
+        for(const k of Object.keys(S.history))
+          for(const e of S.history[k]) S.activity[e.d] = 1;
+        S.backfilled = true;
+        save();
+      }
     }
   }catch(e){ console.error("load failed", e); }
   applyResets();
@@ -607,6 +612,11 @@ function calShift(n){
   if(calM > 11){ calM = 0; calY++; }
   renderCal();
 }
+function toggleActivity(ds){
+  if(S.activity[ds]) delete S.activity[ds];
+  else S.activity[ds] = 1;
+  save(); renderCal();
+}
 function renderCal(){
   const card = document.getElementById("calCard");
   const btn = document.getElementById("calBtn");
@@ -628,7 +638,8 @@ function renderCal(){
     if(S.activity[ds]) cls.push("active");
     if(ds === tStr) cls.push("today");
     if(ds > tStr) cls.push("future");
-    cells += `<div class="${cls.join(" ")}">${d}</div>`;
+    const click = ds > tStr ? "" : ` onclick="toggleActivity('${ds}')" style="cursor:pointer"`;
+    cells += `<div class="${cls.join(" ")}"${click}>${d}</div>`;
   }
   cells += `</div>`;
 
@@ -644,7 +655,7 @@ function renderCal(){
     <div class="cal-legend">
       <span><i style="background:var(--red)"></i>Workout done</span>
       <span><i style="background:var(--card2)"></i>Nothing logged</span>
-      <span><i style="background:transparent;border:1px solid var(--red-hi)"></i>Today</span>
+      <span>Tap a past day to toggle</span>
     </div>`;
 }
 
